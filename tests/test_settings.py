@@ -145,6 +145,18 @@ class LoginStateTest(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertFalse(payload["ok"])
 
+    def test_cookie_set_from_stdin_is_saved_and_verified(self):
+        out = io.StringIO()
+        with mock.patch.object(PixivClient, "verify", return_value={"ok": True, "account": {"name": "tester"}}), \
+                mock.patch("sys.stdin", io.StringIO("1_fromstdin\n")), \
+                redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = cli.main(["cookie", "--set", "-", "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(config.load_cookies()[0], {"PHPSESSID": "1_fromstdin"})
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["ok"])
+        self.assertNotIn("1_fromstdin", out.getvalue())
+
     def test_cookie_json_with_valid_cookie(self):
         config.save_cookies({"PHPSESSID": "1_abc"})
         out = io.StringIO()

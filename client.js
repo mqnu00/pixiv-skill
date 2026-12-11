@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
     var NS = 'pixiv-skill'
     var API = '/_dsh/pixiv-skill'
     var HEADER = { 'Content-Type': 'application/json', 'x-dsh-pixiv-skill': '1' }
+    var LOGIN_URL = 'https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&lang=zh'
 
     var css = [
       '.pxs-root{display:flex;flex-direction:column;gap:16px;padding:2px 0 8px;max-width:760px}',
@@ -98,6 +99,8 @@ window.__ModuleLoader__.load({
       var [loginResult, setLoginResult] = React.useState(null)
       var [checkErr, setCheckErr] = React.useState('')
       var [busy, setBusy] = React.useState('')
+      var [pasteOpen, setPasteOpen] = React.useState(false)
+      var [cookieInput, setCookieInput] = React.useState('')
 
       var applyState = function (s) {
         if (!s || s.ok === false) {
@@ -198,6 +201,29 @@ window.__ModuleLoader__.load({
         })
       }
 
+      var openBrowserLogin = function () {
+        try { window.open(LOGIN_URL, '_blank', 'noopener,noreferrer') } catch (e) {}
+        setPasteOpen(true)
+      }
+
+      var saveCookie = function () {
+        var value = cookieInput.trim()
+        if (!value) return
+        setBusy('cookie')
+        setCheckErr('')
+        post({ action: 'setCookie', cookie: value }).then(function (res) {
+          setBusy('')
+          setCookieInput('')
+          if (res.ok && res.loginResult) {
+            setLoginResult(res.loginResult)
+            setPasteOpen(false)
+            refresh()
+          } else {
+            setCheckErr(res.error || t('checkFail'))
+          }
+        })
+      }
+
       var proxy = state && state.proxy ? state.proxy : { raw: '', effective: '', valid: true }
       var login = state && state.login ? state.login : { running: false }
       var cookie = state && state.cookie ? state.cookie : { present: false }
@@ -206,6 +232,7 @@ window.__ModuleLoader__.load({
       var loggedIn = Boolean(loginResult && loginResult.ok)
       var loginKnown = Boolean(loginResult) || Boolean(login.result)
       var running = Boolean(login.running)
+      var canOpenLocal = Boolean(login.canOpenLocal)
 
       var statusBadge = running
         ? h('span', { className: 'pxs-badge warn' }, t('statusWaiting'))
@@ -269,6 +296,42 @@ window.__ModuleLoader__.load({
               h('b', null, cookie.present ? fmtTime(cookie.updatedAt) : t('cookieNone'))),
           ),
           h('div', { className: 'pxs-hint' }, t('loginHint')),
+          h('div', { className: 'pxs-row' },
+            h('button', { className: 'pxs-btn primary', onClick: openBrowserLogin },
+              t(pasteOpen ? 'openAgain' : 'openInBrowser')),
+            h('button', { className: 'pxs-btn', disabled: running || checking, onClick: runCheck },
+              checking ? t('statusChecking') : t('loginCheck')),
+            cookie.present ? h('button', { className: 'pxs-btn quiet', disabled: busy === 'logout', onClick: logout }, t('logout')) : null,
+          ),
+          pasteOpen
+            ? h('div', { className: 'pxs-field' },
+                h('label', { className: 'pxs-label', htmlFor: 'pxs-cookie' }, t('pasteLabel')),
+                h('input', {
+                  id: 'pxs-cookie',
+                  className: 'pxs-input',
+                  type: 'password',
+                  autoComplete: 'off',
+                  spellCheck: false,
+                  value: cookieInput,
+                  placeholder: t('pastePlaceholder'),
+                  disabled: busy === 'cookie',
+                  onChange: function (e) { setCookieInput(e.target.value) },
+                  onKeyDown: function (e) { if (e.key === 'Enter' && cookieInput.trim()) saveCookie() },
+                }),
+                h('div', { className: 'pxs-hint' }, t('pasteHint')),
+                h('div', { className: 'pxs-row' },
+                  h('button', {
+                    className: 'pxs-btn primary',
+                    disabled: busy === 'cookie' || !cookieInput.trim(),
+                    onClick: saveCookie,
+                  }, busy === 'cookie' ? t('saveChecking') : t('saveCheck')),
+                  h('button', {
+                    className: 'pxs-btn quiet',
+                    onClick: function () { setPasteOpen(false); setCookieInput('') },
+                  }, t('pasteCancel')),
+                ),
+              )
+            : h('button', { className: 'pxs-btn quiet', onClick: function () { setPasteOpen(true) } }, t('pasteToggle')),
           running
             ? h('div', null,
                 h('div', { className: 'pxs-alert info' },
@@ -285,14 +348,14 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'pxs-alert err' }, t('loginBad', { err: loginResult.error }))
             : null,
           checkErr ? h('div', { className: 'pxs-alert err' }, checkErr) : null,
-          h('div', { className: 'pxs-row' },
-            h('button', { className: 'pxs-btn primary', disabled: running || busy === 'login', onClick: startLogin },
-              running ? t('loginOpening') : t('loginOpen')),
-            h('button', { className: 'pxs-btn', disabled: running || checking, onClick: runCheck },
-              checking ? t('statusChecking') : t('loginCheck')),
-            running ? h('button', { className: 'pxs-btn quiet', onClick: cancel }, t('loginCancel')) : null,
-            cookie.present ? h('button', { className: 'pxs-btn quiet', disabled: busy === 'logout', onClick: logout }, t('logout')) : null,
-          ),
+          running ? h('button', { className: 'pxs-btn quiet', onClick: cancel }, t('loginCancel')) : null,
+          canOpenLocal
+            ? h('button', {
+                className: 'pxs-btn quiet',
+                disabled: running || busy === 'login',
+                onClick: startLogin,
+              }, t('serverLogin'))
+            : null,
         ),
         state && state.paths
           ? h('div', { className: 'pxs-hint' }, t('paths', { settings: state.paths.settings, cookie: state.paths.cookie }))
@@ -320,7 +383,17 @@ window.__ModuleLoader__.load({
       direct: '直连',
       unsaved: '有未保存的改动',
       loginTitle: 'Pixiv 登录',
-      loginHint: '点「打开登录窗口」会在这台机器上弹出一个临时浏览器窗口，你在里面登录，密码不经过插件；登录成功后窗口自动关闭，Cookie 自动保存。要下载 R-18 作品，还需在 Pixiv 网页端把 R-18 显示打开。',
+      loginHint: '登录用你自己的浏览器完成——在新标签页打开 Pixiv 登录页，登录后把 PHPSESSID 交回这里。密码全程只在 Pixiv 官方页面输入，插件碰不到。要下载 R-18 作品，还需在 Pixiv 网页端把 R-18 显示打开。',
+      openInBrowser: '在我的浏览器里登录 Pixiv',
+      openAgain: '再打开一次 Pixiv 登录页',
+      pasteToggle: '我登录好了，粘贴 PHPSESSID',
+      pasteLabel: 'PHPSESSID',
+      pastePlaceholder: '粘贴 PHPSESSID 的值',
+      pasteHint: '获取方式：在刚才那个标签页按 F12 → Application（应用）→ Cookies → https://www.pixiv.net → 复制 PHPSESSID 的值。它是 HttpOnly 的，所以只能在这里取，document.cookie 看不到。它等同于你的登录状态，只会保存在这台 dsh 上。',
+      saveCheck: '保存并检测',
+      saveChecking: '保存中…',
+      pasteCancel: '取消',
+      serverLogin: '改用服务器上的浏览器（需要图形界面）',
       loginOpen: '打开登录窗口',
       loginOpening: '窗口已打开',
       loginWaiting: '等你在这个浏览器窗口里完成登录…窗口关闭后会自动检测结果。',
@@ -364,7 +437,17 @@ window.__ModuleLoader__.load({
       direct: 'direct',
       unsaved: 'Unsaved changes',
       loginTitle: 'Pixiv login',
-      loginHint: 'Opening the login window starts a throwaway browser on this machine. You sign in there; the password never reaches the plugin. The window closes itself on success and the cookie is saved. R-18 works also needs R-18 display enabled in your Pixiv account settings.',
+      loginHint: 'Log in with your own browser: open the Pixiv login page in a new tab, then hand the PHPSESSID back here. The password is only ever typed into Pixiv\'s own page. R-18 works also needs R-18 display enabled in your Pixiv account settings.',
+      openInBrowser: 'Log in to Pixiv in my browser',
+      openAgain: 'Open the Pixiv login page again',
+      pasteToggle: 'I signed in — paste PHPSESSID',
+      pasteLabel: 'PHPSESSID',
+      pastePlaceholder: 'Paste the PHPSESSID value',
+      pasteHint: 'To find it: on that tab press F12 → Application → Cookies → https://www.pixiv.net → copy the PHPSESSID value. It is HttpOnly, so document.cookie cannot see it. It is equivalent to being signed in; it is stored only on this dsh host.',
+      saveCheck: 'Save and check',
+      saveChecking: 'Saving…',
+      pasteCancel: 'Cancel',
+      serverLogin: 'Use a browser on the server instead (needs a desktop)',
       loginOpen: 'Open login window',
       loginOpening: 'Window opened',
       loginWaiting: 'Waiting for you to finish signing in. The result is checked as soon as the window closes.',

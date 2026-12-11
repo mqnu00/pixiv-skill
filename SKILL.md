@@ -45,8 +45,9 @@ This skill deliberately ignores the environment's proxies (`HTTPS_PROXY`, `https
 
 Without a cookie, all-ages works can be searched and downloaded. R-18 works, R-18 rankings and some restricted works need the user's own login cookie (`PHPSESSID` from pixiv.net in their browser).
 
-- Ask the user to run `python scripts/pixiv.py cookie --login` themselves. It opens a fresh, temporary browser window (Chrome, Edge, Brave or Chromium). The user logs in there, and the cookie is saved automatically. The script never sees the password and never touches the user's normal browser profile. Only run it for the user if they are at this machine and asked you to, because they have to log in inside the window.
-- Alternatives: `python scripts/pixiv.py cookie --set -` (paste the `PHPSESSID` value), or the `PIXIV_PHPSESSID` environment variable. Step-by-step help for every browser: [docs/cookie.md](docs/cookie.md).
+- The normal way is the plugin's settings page (**设置 → Pixiv**): it opens the Pixiv login page in the user's own browser and takes the `PHPSESSID` back, so it works even when dsh runs on a headless server. Point the user there instead of running anything yourself.
+- `python scripts/pixiv.py cookie --login` instead opens a browser window **on this machine**, so it only works where dsh has a desktop (it refuses with exit code 3 when `DISPLAY` is unset). Use it only when the user is at that machine and asks for it.
+- Headless or remote: `python scripts/pixiv.py cookie --set -` reads the `PHPSESSID` value from stdin. Never ask the user to paste a cookie into chat. Step-by-step help for every browser: [docs/cookie.md](docs/cookie.md).
 - Never ask the user to paste the cookie into chat. Never print, log or echo it.
 - R-18 content also requires the Pixiv account itself to have R-18 display enabled in its settings.
 

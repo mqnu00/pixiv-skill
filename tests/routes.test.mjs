@@ -112,6 +112,20 @@ test('broken JSON is a 400', async () => {
   assert.equal(payload.ok, false)
 })
 
+test('setCookie hands the pasted value to the host', async () => {
+  let seen = null
+  const handler = createHandler(deps({
+    setCookie: async (value) => {
+      seen = value
+      return { ok: true, saved: true, loginResult: { ok: true, account: { name: 'tester' } } }
+    },
+  }))
+  const payload = await call(handler,
+    fakeReq({ method: 'POST', headers: OK_HEADERS, body: JSON.stringify({ action: 'setCookie', cookie: '1_abc' }) }), fakeRes())
+  assert.equal(seen, '1_abc')
+  assert.equal(payload.loginResult.account.name, 'tester')
+})
+
 test('check returns the account', async () => {
   const res = fakeRes()
   const payload = await call(createHandler(deps()),

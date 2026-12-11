@@ -31,6 +31,11 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const skillPath = join(root, 'SKILL.md')
 const scriptPath = join(root, 'scripts', 'pixiv.py')
 
+function hostHasDisplay(env = process.env) {
+  if (process.platform !== 'linux') return true
+  return Boolean(env.DISPLAY || env.WAYLAND_DISPLAY)
+}
+
 function pythonPath(env = process.env) {
   return String(env.PIXIV_SKILL_PYTHON || '').trim() || (process.platform === 'win32' ? 'python' : 'python3')
 }
@@ -46,7 +51,7 @@ function parse(raw) {
 }
 
 /** Run the CLI and collect its streams; never throws for a non-zero exit. */
-function runPython(args, { timeoutMs = CHECK_TIMEOUT_MS, env = process.env } = {}) {
+function runPython(args, { timeoutMs = CHECK_TIMEOUT_MS, env = process.env, input = null } = {}) {
   return new Promise((resolve) => {
     const started = Date.now()
     let stdout = ''
@@ -55,8 +60,13 @@ function runPython(args, { timeoutMs = CHECK_TIMEOUT_MS, env = process.env } = {
     const child = spawn(pythonPath(env), [scriptPath, ...args], {
       cwd: root,
       env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // stdin carries values that must never appear in a process list (a cookie).
+      stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     })
+    if (input !== null) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+    }
     const finish = (code, error) => {
       if (settled) return
       settled = true
@@ -155,6 +165,29 @@ export function apply(ctx, config) {
     }
   }
 
+  async function setCookie(value) {
+    const raw = String(value || '').trim()
+    if (!raw) return { ok: false, error: '还没有粘贴 PHPSESSID' }
+    if (raw.length > 8192) return { ok: false, error: '内容太长，只填 PHPSESSID 的值就够了' }
+    const run = await runPython(['cookie', '--set', '-', '--json'], { env, input: `${raw}\n` })
+    const data = lastJson(run.stdout)
+    if (!data) {
+      return { ok: false, error: run.error || (run.stderr.trim().split('\n').pop() || '保存失败') }
+    }
+    login.result = {
+      ok: Boolean(data.ok),
+      account: data.account || {},
+      error: data.error || '',
+      source: data.source || '',
+    }
+    return {
+      ok: true,
+      saved: true,
+      loginResult: login.result,
+      cookie: await readCookieState(env),
+    }
+  }
+
   function startLogin({ timeout } = {}) {
     if (login.proc && login.proc.exitCode === null) {
       return Promise.resolve({ ok: true, login: loginView() })
@@ -216,7 +249,7 @@ export function apply(ctx, config) {
       ok: true,
       proxy: { raw, effective: proxy.value || '', valid: proxy.ok, error: proxy.error || '' },
       cookie: await readCookieState(env),
-      login: loginView(),
+      login: { ...loginView(), canOpenLocal: hostHasDisplay(env) },
       paths: { settings: settingsFile(env), cookie: cookieFile(env) },
       python: pythonPath(env),
     }
@@ -259,7 +292,7 @@ export function apply(ctx, config) {
   }
 
   const handler = createHandler({
-    getState, saveProxy, test: testProxy, login: startLogin, cancelLogin, check, logout,
+    getState, saveProxy, test: testProxy, login: startLogin, cancelLogin, check, logout, setCookie,
     log: (message) => { try { ctx.logger?.info?.(message) } catch {} },
   })
 

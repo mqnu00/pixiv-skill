@@ -97,6 +97,9 @@ export function createHandler(deps) {
       case 'check': {
         return await deps.check()
       }
+      case 'setCookie': {
+        return await deps.setCookie(body.cookie)
+      }
       case 'logout': {
         return await deps.logout()
       }

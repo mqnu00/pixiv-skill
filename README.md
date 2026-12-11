@@ -60,7 +60,11 @@ dsh plugin --profile web add github:mqnu00/pixiv-skill
 - 「保存」写入 `~/.config/pixiv-skill/settings.json`（Windows 为 `%APPDATA%\pixiv-skill\settings.json`），命令行读的是同一份文件；
 - 「测试连接」用输入框里的值访问一次 `www.pixiv.net`，显示 HTTP 状态和耗时，不落盘。
 
-**账号登录。** 「打开登录窗口」会在这台机器上弹出临时浏览器窗口，并且**走上面配置的代理**（所以代理配好了，登录窗口才打得开）；你在窗口里登录，窗口关闭后插件自动检测一次，直接显示账号名。「检测登录」是拿 Cookie 真的请求一次 Pixiv，不是只看文件在不在。「退出登录」删除保存的 Cookie。
+**账号登录。** 点「在我的浏览器里登录 Pixiv」会在**你自己的浏览器**（也就是打开 dsh 这个页面所用的那个）新开一个标签页到 Pixiv 登录页——所以 dsh 跑在远程服务器上也照样能用。登录完在那个页面按 F12 → Application → Cookies → `https://www.pixiv.net` → 复制 `PHPSESSID` 的值，回到设置页点「我登录好了，粘贴 PHPSESSID」，贴进去点「保存并检测」：插件会立刻拿它请求一次 Pixiv，直接把账号名显示出来。
+
+`PHPSESSID` 是 HttpOnly 的，所以脚本/控制台读不到，只能从开发者工具里取。它等同于你的登录状态，只保存在这台机器上（`cookie.json`），不会被回显也不会写进日志。
+
+「检测登录」随时可点，都是真请求 Pixiv 接口；「退出登录」删除保存的 Cookie。浏览器窗口那条老路还在，但只在这台机器有图形界面时才出现——服务器上看不到这个按钮。
 
 ## 登录（可选）
 
