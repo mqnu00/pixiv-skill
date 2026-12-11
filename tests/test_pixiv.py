@@ -259,7 +259,7 @@ class LoginTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"PIXIV_SKILL_HOME": tmp, "PIXIV_PHPSESSID": "", "PIXIV_COOKIE": ""}), \
                 mock.patch("pixiv_skill.login.browser_login", return_value="1_x"), \
                 mock.patch("pixiv_skill.cli.PixivClient") as client_cls:
-            client_cls.return_value.logged_in.return_value = True
+            client_cls.return_value.verify.return_value = {"ok": True, "account": {}}
             out, err = io.StringIO(), io.StringIO()
             with redirect_stdout(out), redirect_stderr(err):
                 code = main(["cookie", "--login"])

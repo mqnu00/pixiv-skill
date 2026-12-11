@@ -17,10 +17,11 @@ All work goes through one script: `python scripts/pixiv.py <command> ...`, where
 | Artist's works | `user <user-url-or-id> [-t illust\|manga\|novel] [-p PAGE]` |
 | Download | `download <target> [<target> ...] [--out DIR] [-q original\|regular\|small] [--images] [--no-merge]` |
 | Login | `cookie` (check), `cookie --login` (browser login), `cookie --set -` (read from stdin), `cookie --clear` |
+| Proxy | `config --show`, `config --set-proxy <url>`, `config --test` |
 
 Targets: a pixiv.net URL is recognized automatically. A bare number means an artwork (illust/manga/ugoira). Prefix other IDs: `n:123` novel, `s:123` novel series, `u:123` user. Or pass `-k novel|series|user` to say what bare numbers are.
 
-Add `--json` to any command for machine-readable stdout.
+Add `--json` to any command for machine-readable stdout. `cookie --json` reports `{ok, account, source, proxy}`, so login state can be checked without parsing prose; the settings page uses the same command.
 
 ## How to work
 
@@ -31,6 +32,14 @@ Add `--json` to any command for machine-readable stdout.
 - Downloads: a single page is saved as the image. Multi-page works become one PDF (split every 50 pages), or an image folder with `--images`. Ugoira becomes a GIF. A novel becomes a TXT. A series (`s:ID`) becomes one merged TXT, or one file per chapter with `--no-merge`.
 - Downloads go to `--out`, else `$PIXIV_DOWNLOAD_DIR`, else `./pixiv-downloads`. Each saved file is printed as `SAVED: <absolute path>`. Failures are printed as `FAILED: ...`. Only report or attach files that appear on `SAVED:` lines of this run.
 - Progress and errors go to stderr; results go to stdout.
+
+## Network and the proxy setting
+
+This skill deliberately ignores the environment's proxies (`HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`). The only proxy it uses is the one saved in its settings file, which the user edits in **Settings → Pixiv** in dsh, or with `python scripts/pixiv.py config --set-proxy <url>`.
+
+- Exit code 5 with "连不上 Pixiv" almost always means no proxy is configured on a network that needs one. Tell the user to set the proxy in **Settings → Pixiv** (there is a **测试连接** button that verifies it), or to run `pixiv.py config --set-proxy`. Do not suggest exporting proxy variables — they will not be used.
+- `--proxy <url>` overrides the setting for one command; `--direct` forces no proxy at all.
+- The login browser window uses the same saved proxy, so a working proxy setting also fixes a blank login window.
 
 ## Login (cookie)
 

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Pixiv skill",
+    "description": "Lets the model search, inspect and download Pixiv illustrations, manga, ugoira and novels, turning multi-page works into a PDF and novel series into one file. Its settings page configures the proxy (only the saved proxy is used; dsh's own proxy environment is ignored) and offers a login window with a one-click login check.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 import requests
 
+from . import config
+
 BASE = "https://www.pixiv.net"
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -64,10 +66,49 @@ class PixivError(Exception):
         self.kind = kind
 
 
+_UNSET = object()
+
+PROBE_URL = "https://www.pixiv.net/"
+
+
+def probe(proxy: str = "", timeout: int = 15) -> dict:
+    """Check that Pixiv answers through ``proxy`` ('' = direct). Never raises.
+
+    Returns ``{ok, proxy, status, ms, error}``. Any HTTP answer below 500
+    counts as reachable: Pixiv itself is what we wanted to reach, and its
+    anti-bot pages are a valid answer.
+    """
+    started = time.monotonic()
+    session = requests.Session()
+    session.trust_env = False
+    session.proxies.update(config.proxies_for(proxy))
+    session.headers.update({"User-Agent": USER_AGENT, "Referer": REFERER})
+    try:
+        resp = session.get(PROBE_URL, timeout=timeout, allow_redirects=True)
+        ms = int((time.monotonic() - started) * 1000)
+        ok = resp.status_code < 500
+        out = {"ok": ok, "proxy": proxy, "status": resp.status_code, "ms": ms}
+        if not ok:
+            out["error"] = f"Pixiv 返回 HTTP {resp.status_code}"
+        return out
+    except requests.RequestException as exc:
+        return {"ok": False, "proxy": proxy, "status": 0,
+                "ms": int((time.monotonic() - started) * 1000),
+                "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 class PixivClient:
     def __init__(self, cookies: dict | None = None, delay: float = 0.7,
-                 retries: int = 3, timeout: int = 30):
+                 retries: int = 3, timeout: int = 30, proxy: Any = _UNSET):
+        """``proxy``: unset = use the plugin's saved setting, '' = direct.
+
+        The session never inherits ``HTTP(S)_PROXY``, so dsh's own proxy (and
+        anything else in the shell environment) cannot silently take over.
+        """
         self.session = requests.Session()
+        self.session.trust_env = False
+        self.proxy = config.proxy_url() if proxy is _UNSET else (proxy or "")
+        self.session.proxies.update(config.proxies_for(self.proxy))
         self.session.headers.update({
             "User-Agent": USER_AGENT,
             "Referer": REFERER,
@@ -150,6 +191,57 @@ class PixivClient:
             if exc.kind in ("network", "server", "rate_limit"):
                 raise
             return False
+
+    def account(self) -> dict:
+        """Best-effort profile of the signed-in user: ``{}`` when unavailable.
+
+        Pixiv's ``/ajax/user/extra`` shape is not documented and has changed
+        before, so every field is optional: a login is still a login when only
+        the cookie check succeeds.
+        """
+        if not self.has_cookie:
+            return {}
+        try:
+            body = self._get("/ajax/user/extra", label="账号信息")
+        except PixivError:
+            return {}
+        body = body if isinstance(body, dict) else {}
+        user = body.get("user_info") if isinstance(body.get("user_info"), dict) else body
+        out: dict = {}
+        for key in ("user_id", "id", "userId"):
+            if user.get(key):
+                out["id"] = str(user[key])
+                break
+        for key in ("name", "user_name", "nickname"):
+            if user.get(key):
+                out["name"] = str(user[key])
+                break
+        for key in ("pixiv_id", "account", "pixivId"):
+            if user.get(key):
+                out["account"] = str(user[key])
+                break
+        return out
+
+    def verify(self) -> dict:
+        """Live login check: ``{ok, account, error, kind}`` — never raises."""
+        result: dict = {"ok": False, "account": {}}
+        if not self.has_cookie:
+            result["error"] = "没有 Cookie"
+            result["kind"] = "auth"
+            return result
+        try:
+            ok = self.logged_in()
+        except PixivError as exc:
+            result["error"] = str(exc)
+            result["kind"] = exc.kind
+            return result
+        result["ok"] = bool(ok)
+        if ok:
+            result["account"] = self.account()
+        else:
+            result["error"] = "Cookie 无效或已过期"
+            result["kind"] = "auth"
+        return result
 
     # ── search & ranking ─────────────────────────────────────────────
 

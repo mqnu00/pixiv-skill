@@ -45,10 +45,22 @@ pip install -r requirements.txt
 可以像上面一样放进 `~/.dsh/skills/pixiv/`，也可以当插件装，装好后技能会自动出现：
 
 ```bash
-dsh plugin --profile web add github:elither-gpt/pixiv-skill
+dsh plugin --profile web add github:mqnu00/pixiv-skill
 ```
 
 把 `web` 换成你用的配置名（如 `tui`、`headless`）。Python 依赖仍要自己装：`pip install -r requirements.txt`。
+
+### 插件设置页（dsh）
+
+装好后打开 **设置 → Pixiv**，里面有两块：
+
+**网络代理。** 本插件**不读** `HTTPS_PROXY` / `https_proxy` 这类环境变量，也不会借用 dsh 自己的代理（比如装了 dsh-net-proxy 之后 dsh 注入的那条）。它只认设置页里保存的代理地址：
+
+- 留空 = 直连；支持 `http://`、`https://`、`socks5://`、`socks4://`，不写协议按 `http://` 处理；
+- 「保存」写入 `~/.config/pixiv-skill/settings.json`（Windows 为 `%APPDATA%\pixiv-skill\settings.json`），命令行读的是同一份文件；
+- 「测试连接」用输入框里的值访问一次 `www.pixiv.net`，显示 HTTP 状态和耗时，不落盘。
+
+**账号登录。** 「打开登录窗口」会在这台机器上弹出临时浏览器窗口，并且**走上面配置的代理**（所以代理配好了，登录窗口才打得开）；你在窗口里登录，窗口关闭后插件自动检测一次，直接显示账号名。「检测登录」是拿 Cookie 真的请求一次 Pixiv，不是只看文件在不在。「退出登录」删除保存的 Cookie。
 
 ## 登录（可选）
 
@@ -64,7 +76,7 @@ python scripts/pixiv.py cookie --login
 
 也可以在浏览器开发者工具里手动复制 `PHPSESSID`，再运行 `python scripts/pixiv.py cookie --set -` 粘贴进去。各浏览器的详细步骤、手机上怎么弄、常见问题，见 **[获取 Cookie 教程](docs/cookie.md)**。
 
-凭证保存在本机：Windows 是 `%APPDATA%\pixiv-skill\cookie.json`，其他系统是 `~/.config/pixiv-skill/cookie.json`。它不在技能文件夹里，更新技能不会丢，也不会被误传到 Git。也可以用环境变量 `PIXIV_PHPSESSID` 或 `PIXIV_COOKIE` 代替。
+凭证保存在本机：Windows 是 `%APPDATA%\pixiv-skill\cookie.json`，其他系统是 `~/.config/pixiv-skill/cookie.json`（代理设置 `settings.json` 在同一目录）。它不在技能文件夹里，更新技能不会丢，也不会被误传到 Git。也可以用环境变量 `PIXIV_PHPSESSID` 或 `PIXIV_COOKIE` 代替。
 
 R-18 内容还需要在 Pixiv 账号设置里打开 R-18 显示。
 

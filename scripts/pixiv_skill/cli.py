@@ -15,7 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__, config
-from .api import ORDERS, RANKING_MODES, PixivClient, PixivError
+from .api import ORDERS, RANKING_MODES, PixivClient, PixivError, probe
 from .download import download_artwork, download_novel, download_series
 from .models import Work, detail, from_artwork, from_novel, from_ranking, line
 from .targets import parse_target
@@ -31,9 +31,28 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+def effective_proxy(args) -> str:
+    """'' = direct, otherwise the proxy this run should use.
+
+    ``--direct`` wins, then ``--proxy``, then the saved setting. Environment
+    proxies are never consulted: PixivClient turns ``trust_env`` off.
+    """
+    if getattr(args, "direct", False):
+        if getattr(args, "proxy", None) is not None:
+            raise UsageError("--proxy 和 --direct 只能选一个")
+        return ""
+    explicit = getattr(args, "proxy", None)
+    if explicit is not None:
+        try:
+            return config.normalize_proxy(explicit)
+        except ValueError as exc:
+            raise UsageError(str(exc)) from None
+    return config.proxy_url()
+
+
 def make_client(args) -> PixivClient:
     cookies, _ = config.load_cookies()
-    return PixivClient(cookies, delay=args.delay)
+    return PixivClient(cookies, delay=args.delay, proxy=effective_proxy(args))
 
 
 def emit(args, data: dict, text: str) -> None:
@@ -212,7 +231,8 @@ def cmd_cookie(args) -> int:
         return 0
     if args.login:
         from .login import browser_login
-        value = browser_login(args.browser, args.timeout, progress=log)
+        value = browser_login(args.browser, args.timeout, progress=log,
+                              proxy=effective_proxy(args))
         path = config.save_cookies({"PHPSESSID": value})
         log(f"登录成功，Cookie 已保存到 {path}")
     elif args.set is not None:
@@ -226,12 +246,76 @@ def cmd_cookie(args) -> int:
         log(f"已保存到 {path}")
     cookies, source = config.load_cookies()
     if not cookies:
-        print("未设置 Cookie：只能看全年龄作品，搜索和下载 R-18、仅好友可见作品需要登录。")
-        print("设置方法：pixiv.py cookie --login（自动打开浏览器登录），或 pixiv.py cookie --set -（手动粘贴 PHPSESSID）")
+        if args.json:
+            print(json.dumps({"ok": False, "source": "", "account": {},
+                              "error": "没有保存的 Cookie"}, ensure_ascii=False))
+        else:
+            print("未设置 Cookie：只能看全年龄作品，搜索和下载 R-18、仅好友可见作品需要登录。")
+            print("设置方法：pixiv.py cookie --login（自动打开浏览器登录），或 pixiv.py cookie --set -（手动粘贴 PHPSESSID）")
         return 3
-    ok = PixivClient(cookies, delay=args.delay).logged_in()
-    print(f"Cookie 有效（来源：{source}）" if ok else f"Cookie 无效或已过期（来源：{source}），请重新设置")
-    return 0 if ok else 3
+    client = make_client(args)
+    result = client.verify()
+    if args.json:
+        print(json.dumps({"ok": result["ok"], "source": source,
+                          "account": result.get("account") or {},
+                          "proxy": client.proxy,
+                          "error": result.get("error", "")}, ensure_ascii=False, indent=2))
+        return 0 if result["ok"] else 3
+    who = (result.get("account") or {})
+    label = " / ".join(str(x) for x in (who.get("name"), who.get("account")) if x)
+    if result["ok"]:
+        print(f"Cookie 有效（来源：{source}）" + (f"，已登录：{label}" if label else ""))
+    else:
+        print(f"Cookie 无效或已过期（来源：{source}），请重新设置")
+        if result.get("error"):
+            log(f"原因：{result['error']}")
+    return 0 if result["ok"] else 3
+
+
+def cmd_config(args) -> int:
+    """Read or write the settings page's file from the command line."""
+    try:
+        effective = effective_proxy(args)
+    except UsageError:
+        raise
+    changed = False
+    if args.set_proxy is not None:
+        try:
+            saved_value = config.normalize_proxy(args.set_proxy) if not args.direct else ""
+        except ValueError as exc:
+            raise UsageError(str(exc)) from None
+        path = config.save_settings({"proxy": saved_value})
+        changed = True
+        effective = saved_value
+        log(f"已保存代理设置：{saved_value or '直连'} → {path}")
+    settings = config.load_settings()
+    data = {
+        "proxy": effective,
+        "direct": not effective,
+        "saved": settings,
+        "paths": {"settings": str(config.settings_file()), "cookie": str(config.cookie_file())},
+    }
+    ok = True
+    if args.test:
+        result = probe(effective)
+        data["test"] = result
+        ok = bool(result["ok"])
+        log(f"探测{'成功' if ok else '失败'}：{effective or '直连'}"
+            f"（HTTP {result['status']}，{result['ms']} ms）"
+            + (f" {result['error']}" if result.get("error") else ""))
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        print(f"代理：{effective or '直连'}")
+        print(f"设置文件：{data['paths']['settings']}")
+        print(f"Cookie 文件：{data['paths']['cookie']}")
+        if args.test:
+            t = data["test"]
+            print(f"探测：{'通' if t['ok'] else '不通'}  HTTP {t['status']}  {t['ms']} ms"
+                  + (f"  {t['error']}" if t.get("error") else ""))
+    if not ok:
+        return 5
+    return 0
 
 
 # ── argument parsing ─────────────────────────────────────────────────
@@ -240,6 +324,10 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="输出 JSON，方便程序读取")
     common.add_argument("--delay", type=float, default=0.7, help="两次请求的最小间隔秒数（默认 0.7）")
+    common.add_argument("--proxy", metavar="URL",
+                        help="这一次用指定代理（覆盖插件设置页保存的代理）；none 表示直连")
+    common.add_argument("--direct", action="store_true",
+                        help="这一次直连，不用任何代理（包括环境变量里的代理）")
 
     p = argparse.ArgumentParser(prog="pixiv.py", description="Pixiv 插画、漫画、小说的搜索、查看和下载。")
     p.add_argument("--version", action="version", version=f"pixiv-skill {__version__}")
@@ -304,7 +392,16 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--browser", help="--login 用哪个浏览器：程序名或完整路径（默认自动找）")
     k.add_argument("--timeout", type=float, default=300, help="--login 最多等几秒（默认 300）")
     k.set_defaults(func=cmd_cookie)
+
+    c = sub.add_parser("config", parents=[common],
+                       help="查看或修改代理设置（与插件设置页共用同一份文件）")
+    c.add_argument("--set-proxy", metavar="URL",
+                   help="保存代理，例如 http://127.0.0.1:7890；填 none 或空字符串表示直连")
+    c.add_argument("--show", action="store_true", help="只显示当前设置（不给其他参数时就是它）")
+    c.add_argument("--test", action="store_true", help="用生效的代理访问一次 Pixiv，看通不通")
+    c.set_defaults(func=cmd_config)
     return p
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -325,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except PixivError as exc:
         log(f"错误[{exc.kind}]：{exc}")
-        if exc.kind == "auth" and not config.load_cookies()[0]:
+        if exc.kind == "auth" and not config.load_cookies()[0] and getattr(args, "command", "") != "cookie":
             log("提示：还没设置 Cookie，运行 pixiv.py cookie --set - 登录后再试")
         return EXIT_CODES.get(exc.kind, 1)
     except KeyboardInterrupt:

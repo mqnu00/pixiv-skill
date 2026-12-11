@@ -225,13 +225,39 @@ def shutdown(cdp: CDP | None, proc: subprocess.Popen, profile: str) -> None:
         time.sleep(0.5)
 
 
+def has_display() -> bool:
+    """Whether a GUI browser can open here (Linux servers usually cannot)."""
+    if sys.platform in ("win32", "darwin"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def proxy_args(proxy: str) -> tuple:
+    """Chrome/Edge command line for routing the login window through a proxy.
+
+    The skill's own requests never touch Pixiv without the configured proxy, so
+    the login window has to use the same one — otherwise the page cannot load
+    on a network where Pixiv is only reachable through a proxy.
+    """
+    if not proxy:
+        return ()
+    return (f"--proxy-server={proxy}",)
+
+
 def browser_login(browser: str | None = None, timeout: float = 300, extra_args=(),
-                  progress: Callable[[str], None] = print) -> str:
+                  progress: Callable[[str], None] = print, proxy: str = "") -> str:
     """Open a fresh browser window, wait until the user logs in, return PHPSESSID."""
+    if not has_display() and os.environ.get("PIXIV_BROWSER_HEADLESS") != "1":
+        raise LoginError("这台机器没有图形界面（DISPLAY 未设置），登录窗口打不开。"
+                         "请在有桌面的机器上登录，或用 cookie --set - 粘贴 PHPSESSID"
+                         "（步骤见 docs/cookie.md）")
     exe = find_browser(browser)
     profile = tempfile.mkdtemp(prefix="pixiv-login-")
     port = free_port()
-    proc = launch(exe, port, profile, extra_args)
+    args = (*extra_args, *proxy_args(proxy))
+    if proxy:
+        progress(f"登录窗口会走代理 {proxy}")
+    proc = launch(exe, port, profile, args)
     cdp = None
     try:
         cdp = CDP(devtools_url(port, proc))

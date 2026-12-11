@@ -1,20 +1,26 @@
 {
   "name": "dsh-pixiv-skill",
-  "version": "1.0.1",
-  "description": "Pixiv 插画、漫画、动图、小说的搜索、排行、详情和下载技能（多页转 PDF、小说系列合并）",
+  "version": "1.1.0",
+  "description": "Pixiv 插画、漫画、动图、小说的搜索、排行、详情和下载技能（多页转 PDF、小说系列合并），带插件设置页：可配置代理（不使用 dsh 环境代理）和账号登录检测。",
   "type": "module",
   "main": "dsh/index.js",
   "exports": {
     ".": "./dsh/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
     "dsh",
+    "client.js",
+    "locale",
+    "docs",
+    "icon.svg",
     "scripts/pixiv.py",
     "scripts/pixiv_skill/*.py",
     "SKILL.md",
-    "docs",
     "requirements.txt",
     "README.md",
     "LICENSE",
@@ -24,14 +30,18 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": ["react"]
     }
   },
-  "keywords": ["deepseek-harness", "dsh", "dsh-plugin", "pixiv", "skill", "agent-skills"],
+  "keywords": ["deepseek-harness", "dsh", "dsh-plugin", "pixiv", "skill", "agent-skills", "proxy", "settings"],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/elither-gpt/pixiv-skill.git"
+    "url": "git+https://github.com/mqnu00/pixiv-skill.git"
   },
-  "homepage": "https://github.com/elither-gpt/pixiv-skill",
+  "homepage": "https://github.com/mqnu00/pixiv-skill",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1"
   }
