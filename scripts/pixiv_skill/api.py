@@ -192,23 +192,11 @@ class PixivClient:
                 raise
             return False
 
-    def account(self) -> dict:
-        """Best-effort profile of the signed-in user: ``{}`` when unavailable.
-
-        Pixiv's ``/ajax/user/extra`` shape is not documented and has changed
-        before, so every field is optional: a login is still a login when only
-        the cookie check succeeds.
-        """
-        if not self.has_cookie:
-            return {}
-        try:
-            body = self._get("/ajax/user/extra", label="账号信息")
-        except PixivError:
-            return {}
-        body = body if isinstance(body, dict) else {}
-        user = body.get("user_info") if isinstance(body.get("user_info"), dict) else body
+    @staticmethod
+    def _profile_fields(user: dict) -> dict:
+        """Map one Pixiv user object onto the fields the UI shows."""
         out: dict = {}
-        for key in ("user_id", "id", "userId"):
+        for key in ("id", "userId", "user_id"):
             if user.get(key):
                 out["id"] = str(user[key])
                 break
@@ -216,11 +204,59 @@ class PixivClient:
             if user.get(key):
                 out["name"] = str(user[key])
                 break
-        for key in ("pixiv_id", "account", "pixivId"):
+        for key in ("pixivId", "pixiv_id", "account"):
             if user.get(key):
                 out["account"] = str(user[key])
                 break
+        if "xRestrict" in user:
+            try:
+                out["x_restrict"] = int(user["xRestrict"])
+            except (TypeError, ValueError):
+                pass
+        if "adult" in user:
+            out["adult"] = bool(user["adult"])
+        if "premium" in user:
+            out["premium"] = bool(user["premium"])
         return out
+
+    def account(self) -> dict:
+        """Best-effort profile of the signed-in user: ``{}`` when unavailable.
+
+        ``/ajax/user/self`` carries the whole own-profile object (name, pixivId,
+        the R-18 display state). Older deployments and some sessions only answer
+        ``/ajax/user/extra`` — which holds following/follower counts and *no*
+        name — so the profile is fetched from ``/ajax/user/{id}`` instead, with
+        the id taken from the cookie (``PHPSESSID`` is ``<user id>_<random>``).
+        """
+        if not self.has_cookie:
+            return {}
+        try:
+            body = self._get("/ajax/user/self", label="账号信息")
+        except PixivError:
+            body = None
+        if isinstance(body, dict):
+            user = body.get("userData") or body.get("user_data") or body.get("user_info")
+            if isinstance(user, dict):
+                fields = self._profile_fields(user)
+                if fields.get("name"):
+                    return fields
+        return self._account_from_cookie_id()
+
+    def _account_from_cookie_id(self) -> dict:
+        """Fallback: the session cookie prefix is the user id."""
+        session = ""
+        try:
+            session = str(self.session.cookies.get("PHPSESSID") or "")
+        except (AttributeError, TypeError):
+            session = ""
+        user_id = session.split("_", 1)[0]
+        if not user_id.isdigit():
+            return {}
+        try:
+            body = self._get(f"/ajax/user/{user_id}", label="账号信息")
+        except PixivError:
+            return {}
+        return self._profile_fields(body) if isinstance(body, dict) else {}
 
     def verify(self) -> dict:
         """Live login check: ``{ok, account, error, kind}`` — never raises."""

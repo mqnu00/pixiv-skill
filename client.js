@@ -228,7 +228,7 @@ window.__ModuleLoader__.load({
       var login = state && state.login ? state.login : { running: false }
       var cookie = state && state.cookie ? state.cookie : { present: false }
       var account = (loginResult && loginResult.account) || {}
-      var accountLabel = [account.name, account.account].filter(Boolean).join(' / ')
+      var accountLabel = [account.name, account.account ? '@' + account.account : ''].filter(Boolean).join(' ')
       var loggedIn = Boolean(loginResult && loginResult.ok)
       var loginKnown = Boolean(loginResult) || Boolean(login.result)
       var running = Boolean(login.running)
@@ -294,6 +294,10 @@ window.__ModuleLoader__.load({
               h('b', null, loggedIn ? (accountLabel || t('accountUnknown')) : '—')),
             h('span', null, t('cookieLabel'), ': ',
               h('b', null, cookie.present ? fmtTime(cookie.updatedAt) : t('cookieNone'))),
+            account && typeof account.x_restrict === 'number'
+              ? h('span', null, t('r18Label'), ': ',
+                  h('b', null, account.x_restrict > 0 ? t('r18On') : t('r18Off')))
+              : null,
           ),
           h('div', { className: 'pxs-hint' }, t('loginHint')),
           h('div', { className: 'pxs-row' },
@@ -408,6 +412,9 @@ window.__ModuleLoader__.load({
       statusChecking: '检测中…',
       statusWaiting: '等待登录…',
       accountLabel: '账号',
+      r18Label: 'R-18 显示',
+      r18On: '已开启',
+      r18Off: '未开启',
       accountUnknown: '已登录（未读到用户名）',
       cookieLabel: 'Cookie 保存时间',
       cookieNone: '没有保存',
@@ -462,6 +469,9 @@ window.__ModuleLoader__.load({
       statusChecking: 'Checking…',
       statusWaiting: 'Waiting…',
       accountLabel: 'Account',
+      r18Label: 'R-18 display',
+      r18On: 'enabled',
+      r18Off: 'disabled',
       accountUnknown: 'Signed in (name unavailable)',
       cookieLabel: 'Cookie saved',
       cookieNone: 'none',

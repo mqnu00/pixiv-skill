@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from pixiv_skill import api, cli, config  # noqa: E402
-from pixiv_skill.api import PixivClient  # noqa: E402
+from pixiv_skill.api import PixivClient, PixivError  # noqa: E402
 
 
 class SettingsFileTest(unittest.TestCase):
@@ -167,6 +167,46 @@ class LoginStateTest(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["account"]["name"], "tester")
+
+
+class AccountFieldsTest(unittest.TestCase):
+    def test_reads_the_self_endpoint(self):
+        client = PixivClient({"PHPSESSID": "123_x"})
+        payload = {"userData": {"id": "123", "name": "tester", "pixivId": "user_abc",
+                                "xRestrict": 1, "adult": True, "premium": False}}
+        with mock.patch.object(PixivClient, "_get", return_value=payload) as get:
+            account = client.account()
+        self.assertEqual(account["name"], "tester")
+        self.assertEqual(account["account"], "user_abc")
+        self.assertEqual(account["id"], "123")
+        self.assertEqual(account["x_restrict"], 1)
+        self.assertTrue(account["adult"])
+        self.assertEqual(get.call_args[0][0], "/ajax/user/self")
+
+    def test_falls_back_to_the_id_inside_the_cookie(self):
+        client = PixivClient({"PHPSESSID": "456_x"})
+        calls = []
+
+        def fake_get(path, *args, **kwargs):
+            calls.append(path)
+            if path == "/ajax/user/self":
+                raise PixivError("没有", "not_found")
+            return {"userId": "456", "name": "tester2", "pixivId": "user_x"}
+
+        with mock.patch.object(PixivClient, "_get", side_effect=fake_get):
+            account = client.account()
+        self.assertEqual(account["name"], "tester2")
+        self.assertEqual(calls, ["/ajax/user/self", "/ajax/user/456"])
+
+    def test_extra_endpoint_alone_yields_no_name(self):
+        # /ajax/user/extra carries counts only; it must not be treated as a profile.
+        client = PixivClient({"PHPSESSID": "garbage"})
+        payload = {"following": 1, "followers": 2, "mypixivCount": 3, "background": None}
+        with mock.patch.object(PixivClient, "_get", return_value=payload):
+            self.assertEqual(client.account(), {})
+
+    def test_no_cookie_means_no_account(self):
+        self.assertEqual(PixivClient({}).account(), {})
 
 
 class ConfigCommandTest(unittest.TestCase):
